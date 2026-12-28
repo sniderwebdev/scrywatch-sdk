@@ -1,8 +1,8 @@
 // flutter/lib/log_client.dart
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -53,6 +53,14 @@ class LogEvent {
 class LogClient with WidgetsBindingObserver {
   static const String _deviceIdPrefsKey = 'scrywatch_device_id';
 
+  /// The ingest API rejects requests with more events than this.
+  static const int _maxBatch = 50;
+
+  /// Oldest events are dropped beyond this, so being offline for a long time
+  /// can't exhaust the app's memory.
+  static const int _maxBuffered = 1000;
+  static const Duration _sendTimeout = Duration(seconds: 10);
+
   final String endpoint;
   final String apiKey;
   final String? environment;
@@ -67,17 +75,21 @@ class LogClient with WidgetsBindingObserver {
   Timer? _timer;
   String? _sessionId;
   String? _userId;
-  int _retryCount = 0;
+  int _failedAttempts = 0;
+  Future<void>? _flushing;
   String? _deviceId;
   late final Future<void> _deviceIdReady;
 
   static String _detectDeviceType() {
-    if (Platform.isIOS) return 'ios';
-    if (Platform.isAndroid) return 'android';
-    if (Platform.isMacOS) return 'macos';
-    if (Platform.isWindows) return 'windows';
-    if (Platform.isLinux) return 'linux';
-    return 'unknown';
+    if (kIsWeb) return 'web';
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.iOS => 'ios',
+      TargetPlatform.android => 'android',
+      TargetPlatform.macOS => 'macos',
+      TargetPlatform.windows => 'windows',
+      TargetPlatform.linux => 'linux',
+      _ => 'unknown',
+    };
   }
 
   static String _generateUuid() {
@@ -213,51 +225,82 @@ class LogClient with WidgetsBindingObserver {
       metadata: metadata,
     ));
 
+    _trim();
+
     if (_buffer.length >= maxBufferSize) {
       flush();
     }
   }
 
-  Future<void> flush() async {
-    if (_buffer.isEmpty) return;
+  /// Sends everything buffered, at most 50 events per request. Never throws.
+  /// A call during a flush waits for that flush.
+  ///
+  /// Events are kept for the next flush while the device is offline. If the
+  /// server keeps failing, a batch is dropped after [maxRetries] attempts.
+  Future<void> flush() =>
+      _flushing ??= _drain().whenComplete(() => _flushing = null);
 
-    final events = List<LogEvent>.from(_buffer);
-    _buffer.clear();
-
+  Future<void> _drain() async {
     // Ensure the device id has been loaded/generated before the first send;
     // this resolves near-instantly on every call after the first.
     await _deviceIdReady;
 
-    try {
-      final response = await _httpClient.post(
-        Uri.parse('$endpoint/api/ingest'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $apiKey',
-        },
-        body: jsonEncode({
-          'events': events.map((e) => e.toJson()).toList(),
-          if (_deviceId != null) 'device_id': _deviceId,
-        }),
-      );
+    while (_buffer.isNotEmpty) {
+      final batch = _buffer.take(_maxBatch).toList();
+      _buffer.removeRange(0, batch.length);
 
-      if (response.statusCode != 202) {
-        _buffer.insertAll(0, events);
-        _retryCount++;
-        if (_retryCount >= maxRetries) {
-          _buffer.removeRange(0, events.length.clamp(0, _buffer.length));
-          _retryCount = 0;
-        }
-      } else {
-        _retryCount = 0;
+      final int status;
+      try {
+        final response = await _httpClient
+            .post(
+              Uri.parse('$endpoint/api/ingest'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $apiKey',
+              },
+              body: _encode(batch),
+            )
+            .timeout(_sendTimeout);
+        status = response.statusCode;
+      } catch (_) {
+        _requeue(batch); // offline: try again at the next flush
+        return;
       }
+
+      final retriable = status >= 500 || status == 429 || status == 408;
+      if (retriable && ++_failedAttempts < maxRetries) {
+        _requeue(batch);
+        return;
+      }
+      // Sent, rejected (which would fail the same way every time), or out of
+      // attempts: move on to the next batch.
+      _failedAttempts = 0;
+      if (retriable) return;
+    }
+  }
+
+  String _encode(List<LogEvent> events) {
+    String encode(List<Map<String, dynamic>> list) => jsonEncode(
+          {'events': list, if (_deviceId != null) 'device_id': _deviceId},
+          toEncodable: (value) => value.toString(),
+        );
+    final list = events.map((e) => e.toJson()).toList();
+    try {
+      return encode(list);
     } catch (_) {
-      _buffer.insertAll(0, events);
-      _retryCount++;
-      if (_retryCount >= maxRetries) {
-        _buffer.removeRange(0, events.length.clamp(0, _buffer.length));
-        _retryCount = 0;
-      }
+      // Metadata that refers to itself: send the events without metadata.
+      return encode([for (final e in list) e..remove('metadata')]);
+    }
+  }
+
+  void _requeue(List<LogEvent> events) {
+    _buffer.insertAll(0, events);
+    _trim();
+  }
+
+  void _trim() {
+    if (_buffer.length > _maxBuffered) {
+      _buffer.removeRange(0, _buffer.length - _maxBuffered);
     }
   }
 

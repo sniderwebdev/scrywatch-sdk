@@ -112,6 +112,7 @@ otherwise ignored, so it's always safe to call from your login flow.
 | macOS | `macos` |
 | Windows | `windows` |
 | Linux | `linux` |
+| Web | `web` |
 | Other | `unknown` |
 
 ## Dependency note

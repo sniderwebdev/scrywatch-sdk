@@ -155,4 +155,83 @@ void main() {
       client.dispose();
     });
   });
+
+  group('flush', () {
+    LogClient clientWith(Future<http.Response> Function(http.Request) handler, {int maxBufferSize = 1000}) =>
+        LogClient(
+          endpoint: 'https://api.example.com',
+          apiKey: 'key',
+          flushInterval: const Duration(minutes: 10),
+          maxBufferSize: maxBufferSize,
+          httpClient: MockClient(handler),
+        );
+    List<dynamic> messages(http.Request r) =>
+        [for (final e in (jsonDecode(r.body) as Map)['events'] as List) (e as Map)['message']];
+
+    test('sends at most 50 events per request, in order, after being offline', () async {
+      var online = false;
+      final batches = <List<dynamic>>[];
+      final client = clientWith((request) async {
+        if (!online) throw http.ClientException('offline');
+        batches.add(messages(request));
+        return http.Response('', 202);
+      });
+      for (var i = 0; i < 120; i++) {
+        client.log(LogLevel.info, '$i');
+      }
+      for (var i = 0; i < 5; i++) {
+        await client.flush();
+      }
+      expect(batches, isEmpty);
+
+      online = true;
+      await client.flush();
+      expect(batches.map((b) => b.length), [50, 50, 20]);
+      expect(batches.expand((b) => b), [for (var i = 0; i < 120; i++) '$i']);
+      client.dispose();
+    });
+
+    test('does not retry a rejected batch', () async {
+      var calls = 0;
+      final client = clientWith((_) async {
+        calls++;
+        return http.Response('', 401);
+      });
+      client.log(LogLevel.info, 'x');
+      await client.flush();
+      await client.flush();
+      expect(calls, 1);
+      client.dispose();
+    });
+
+    test('drops a batch after maxRetries server errors', () async {
+      var calls = 0;
+      final client = clientWith((_) async {
+        calls++;
+        return http.Response('', 503);
+      });
+      client.log(LogLevel.info, 'x');
+      for (var i = 0; i < 5; i++) {
+        await client.flush();
+      }
+      expect(calls, 3);
+      client.dispose();
+    });
+
+    test('sends events whose metadata is not JSON', () async {
+      final sent = <dynamic>[];
+      final client = clientWith((request) async {
+        sent.addAll(messages(request));
+        return http.Response('', 202);
+      });
+      final cyclic = <String, dynamic>{};
+      cyclic['self'] = cyclic;
+      client.log(LogLevel.info, 'date', metadata: {'at': DateTime(2026)});
+      await client.flush();
+      client.log(LogLevel.info, 'cyclic', metadata: cyclic);
+      await client.flush();
+      expect(sent, ['date', 'cyclic']);
+      client.dispose();
+    });
+  });
 }
