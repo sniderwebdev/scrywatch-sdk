@@ -3,7 +3,7 @@ package scrywatch_test
 import (
 	"context"
 
-	scrywatch "github.com/scrywatch/sdk-go"
+	scrywatch "github.com/sniderwebdev/scrywatch-sdk/packages/go"
 )
 
 func Example() {

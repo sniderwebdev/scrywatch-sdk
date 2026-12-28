@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	scrywatch "github.com/scrywatch/sdk-go"
+	scrywatch "github.com/sniderwebdev/scrywatch-sdk/packages/go"
 )
 
 // ScryWatchHandler implements slog.Handler.
@@ -35,7 +35,7 @@ func (h *ScryWatchHandler) Handle(ctx context.Context, r slog.Record) error {
 }
 
 func (h *ScryWatchHandler) WithAttrs(_ []slog.Attr) slog.Handler { return h }
-func (h *ScryWatchHandler) WithGroup(_ string) slog.Handler       { return h }
+func (h *ScryWatchHandler) WithGroup(_ string) slog.Handler      { return h }
 
 func slogLevelToScryWatch(l slog.Level) string {
 	switch {

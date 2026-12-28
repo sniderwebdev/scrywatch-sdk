@@ -4,18 +4,23 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
+	"time"
 
-	scrywatch "github.com/scrywatch/sdk-go"
-	scrywatchhttp "github.com/scrywatch/sdk-go-http"
+	scrywatch "github.com/sniderwebdev/scrywatch-sdk/packages/go"
+	scrywatchhttp "github.com/sniderwebdev/scrywatch-sdk/packages/go/scrywatchhttp"
 )
 
 // mockLogger captures events sent to it.
 type mockLogger struct {
+	mu     sync.Mutex
 	events []scrywatch.LogEvent
 }
 
 func (m *mockLogger) Send(_ context.Context, events []scrywatch.LogEvent) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.events = append(m.events, events...)
 	return nil
 }
@@ -28,7 +33,7 @@ func TestMiddleware_logsRequest(t *testing.T) {
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/users", nil)
-	rr  := httptest.NewRecorder()
+	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
 	if len(logger.events) != 1 {
@@ -73,11 +78,68 @@ func TestMiddleware_levelFromStatus(t *testing.T) {
 			w.WriteHeader(tc.status)
 		}))
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		rr  := httptest.NewRecorder()
+		rr := httptest.NewRecorder()
 		handler.ServeHTTP(rr, req)
 
 		if got := logger.events[0].Level; got != tc.level {
 			t.Errorf("status %d: expected level=%s, got %s", tc.status, tc.level, got)
 		}
+	}
+}
+
+func TestMiddleware_keepsStreamingAndHijacking(t *testing.T) {
+	logger := &mockLogger{}
+	srv := httptest.NewServer(scrywatchhttp.Middleware(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/stream" {
+			w.(http.Flusher).Flush()
+			return
+		}
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		_, _ = conn.Write([]byte("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"))
+		conn.Close()
+	})))
+	defer srv.Close()
+
+	for path, want := range map[string]int{"/stream": 200, "/hijack": 204} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: got %d", path, resp.StatusCode)
+		}
+	}
+}
+
+func TestMiddleware_logsPanicsAndPassesThemOn(t *testing.T) {
+	logger := &mockLogger{}
+	handler := scrywatchhttp.Middleware(logger)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") }))
+	defer func() {
+		if recover() != "boom" {
+			t.Error("the panic was swallowed")
+		}
+		if len(logger.events) != 1 || logger.events[0].Level != "error" {
+			t.Errorf("expected one error event, got %v", logger.events)
+		}
+	}()
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+}
+
+func TestMiddleware_doesNotWaitForScryWatch(t *testing.T) {
+	release := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer slow.Close()
+	defer close(release)
+
+	handler := scrywatchhttp.Middleware(scrywatch.NewClient(slow.URL, "k"))(http.NotFoundHandler())
+	start := time.Now()
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	if time.Since(start) > time.Second {
+		t.Error("the request waited for ScryWatch")
 	}
 }

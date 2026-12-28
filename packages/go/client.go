@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -90,23 +91,50 @@ func (c *Client) Debug(ctx context.Context, message string, metadata map[string]
 
 func (c *Client) log(ctx context.Context, level, typ, message string, metadata map[string]any) error {
 	event := LogEvent{
-		Level:       level,
-		Type:        typ,
-		Message:     message,
-		Timestamp:   time.Now().UnixMilli(),
-		UserID:      c.userIDStr(),
-		Environment: c.environment,
-		Service:     c.service,
-		Metadata:    metadata,
+		Level:     level,
+		Type:      typ,
+		Message:   message,
+		Timestamp: time.Now().UnixMilli(),
+		Metadata:  metadata,
 	}
 	return c.Send(ctx, []LogEvent{event})
 }
 
-// Send posts a batch of events to ScryWatch ingest.
-// Retries on network errors and 5xx responses (up to MaxRetries).
-// 4xx responses return an error immediately without retrying.
+// maxBatch is the most events the ingest API accepts in one request.
+const maxBatch = 50
+
+// Send posts events to ScryWatch ingest, in several requests if there are more
+// than 50. Events without a service, environment or user get the client's.
+// Retries on network errors, 429 and 5xx responses (up to MaxRetries).
+// Other 4xx responses return an error immediately without retrying.
+// If a request fails, the events after it are not sent.
 func (c *Client) Send(ctx context.Context, events []LogEvent) error {
-	payload, err := json.Marshal(map[string]any{"events": events})
+	for len(events) > 0 {
+		n := min(len(events), maxBatch)
+		if err := c.sendBatch(ctx, events[:n]); err != nil {
+			return err
+		}
+		events = events[n:]
+	}
+	return nil
+}
+
+func (c *Client) sendBatch(ctx context.Context, events []LogEvent) error {
+	batch := make([]LogEvent, len(events)) // a copy, so the caller's events are not changed
+	copy(batch, events)
+	for i := range batch {
+		if batch[i].Service == "" {
+			batch[i].Service = c.service
+		}
+		if batch[i].Environment == "" {
+			batch[i].Environment = c.environment
+		}
+		if batch[i].UserID == "" {
+			batch[i].UserID = c.userIDStr()
+		}
+	}
+
+	payload, err := json.Marshal(map[string]any{"events": batch})
 	if err != nil {
 		return fmt.Errorf("scrywatch: marshal: %w", err)
 	}
@@ -127,10 +155,10 @@ func (c *Client) Send(ctx context.Context, events []LogEvent) error {
 		}
 
 		status, err := c.doRequest(ctx, url, payload)
-		if err == nil && status == 202 {
+		if err == nil && status >= 200 && status < 300 {
 			return nil
 		}
-		if err == nil && status >= 400 && status < 500 {
+		if err == nil && status >= 400 && status < 500 && status != http.StatusTooManyRequests {
 			return fmt.Errorf("scrywatch: ingest rejected: HTTP %d", status)
 		}
 		if err != nil {
@@ -155,6 +183,8 @@ func (c *Client) doRequest(ctx context.Context, url string, body []byte) (int, e
 	if err != nil {
 		return 0, fmt.Errorf("do request: %w", err)
 	}
-	resp.Body.Close()
+	defer resp.Body.Close()
+	// Reading the body lets the connection be reused.
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	return resp.StatusCode, nil
 }

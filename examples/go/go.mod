@@ -2,6 +2,6 @@ module scrywatch/examples/go
 
 go 1.21
 
-require github.com/scrywatch/sdk-go v0.0.0
+require github.com/sniderwebdev/scrywatch-sdk/packages/go v0.0.0
 
-replace github.com/scrywatch/sdk-go => ../../packages/go
+replace github.com/sniderwebdev/scrywatch-sdk/packages/go => ../../packages/go
