@@ -1,7 +1,8 @@
 {
   "name": "@scrywatch/sdk",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Official JavaScript/TypeScript SDK for ScryWatch log monitoring",
+  "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": ["dist"],
@@ -18,8 +19,9 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "test": "vitest run",
+    "typecheck": "tsc --noEmit",
     "test:watch": "vitest",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build && npm test"
   },
   "keywords": ["logging", "observability", "monitoring", "scrywatch", "sdk"],
   "license": "MIT",
@@ -28,7 +30,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/scrywatch/sdk-js.git"
+    "url": "git+https://github.com/sniderwebdev/scrywatch-sdk.git",
+    "directory": "js"
   },
   "homepage": "https://scrywatch.com/guides/javascript-sdk",
   "devDependencies": {

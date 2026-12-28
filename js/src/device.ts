@@ -2,7 +2,7 @@ const DEVICE_ID_STORAGE_KEY = 'scrywatch_device_id';
 
 let inMemoryDeviceId: string | null = null;
 
-function generateUuid(): string {
+export function generateUuid(): string {
   const cryptoObj = (globalThis as { crypto?: Crypto }).crypto;
   if (cryptoObj && typeof cryptoObj.randomUUID === 'function') {
     return cryptoObj.randomUUID();

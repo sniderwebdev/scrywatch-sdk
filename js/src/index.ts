@@ -1,14 +1,8 @@
-import type { LogMonitorConfig, LogLevel, LogType, LogEvent } from './types';
-import { EventBuffer } from './buffer';
-import { detectDeviceType, getOrCreateDeviceId } from './device';
+import type { LogMonitorConfig, LogLevel, LogType, LogEvent } from './types.js';
+import { EventBuffer } from './buffer.js';
+import { detectDeviceType, generateUuid, getOrCreateDeviceId } from './device.js';
 
 export type { LogMonitorConfig, LogLevel, LogType, LogEvent };
-
-function generateId(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
-}
 
 export class LogMonitor {
   private buffer: EventBuffer;
@@ -34,17 +28,20 @@ export class LogMonitor {
       this.deviceId,
     );
 
-    // Auto-flush on page hide (browser)
+    // Send what is left when the page is hidden or closed (browser)
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') this.buffer.flush();
-      });
-      window.addEventListener('beforeunload', () => this.buffer.flush());
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+      window.addEventListener('pagehide', this.onPageHide);
     }
   }
 
-  startSession(): void { this.sessionId = generateId(); }
-  endSession(): void { this.buffer.flush(); this.sessionId = null; }
+  private onPageHide = (): void => { void this.buffer.flushOnHide(); };
+  private onVisibilityChange = (): void => {
+    if (document.visibilityState === 'hidden') this.onPageHide();
+  };
+
+  startSession(): void { this.sessionId = generateUuid(); }
+  endSession(): void { void this.buffer.flush(); this.sessionId = null; }
   setUserId(userId: string): void { this.userId = userId; }
 
   /** The persisted anonymous device id sent with every ingest request. */
@@ -94,5 +91,13 @@ export class LogMonitor {
   }
 
   async flush(): Promise<void> { await this.buffer.flush(); }
-  dispose(): void { this.buffer.dispose(); }
+
+  /** Stops the timer and page listeners. Resolves once the remaining events have been sent. */
+  dispose(): Promise<void> {
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      window.removeEventListener('pagehide', this.onPageHide);
+    }
+    return this.buffer.dispose();
+  }
 }

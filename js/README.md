@@ -52,7 +52,7 @@ try {
 | `logApiCall(method, url, status, durationMs)` | Log an API call |
 | `logError(error, metadata?)` | Log an Error object with stack trace |
 | `await flush()` | Manually flush buffered events — returns `Promise<void>` |
-| `dispose()` | Stop timer and initiate flush (fire-and-forget — call `await flush()` first for guaranteed delivery) |
+| `await dispose()` | Stop the timer and page listeners, and send what is left. Call it before a Node.js process exits |
 
 ## Identity
 

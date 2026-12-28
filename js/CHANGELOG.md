@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.1
+
+### Fixed
+
+- The package loads in Node.js. The previous build used import paths that Node can't resolve.
+- Flushes send at most 50 events per request, which is the most the API accepts.
+- Failed sends wait between retries. Events are kept for the next flush (up to 1000) while the server is unreachable, and requests the server rejects are not retried.
+- Events are sent with `keepalive` when a page is hidden, so they survive the page closing.
+- The flush timer no longer keeps a Node.js process running.
+- Metadata that can't be serialized no longer loses the whole batch.
+- `dispose()` removes its page listeners and returns a promise.
+
 ## 1.1.0
 
 ### Added
