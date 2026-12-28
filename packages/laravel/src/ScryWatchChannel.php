@@ -3,10 +3,8 @@ declare(strict_types=1);
 
 namespace ScryWatch\Laravel;
 
-use Monolog\Handler\AbstractProcessingHandler;
 use Monolog\Level;
 use Monolog\Logger;
-use Monolog\LogRecord;
 use ScryWatch\ScryWatchClient;
 
 /**
@@ -17,6 +15,7 @@ use ScryWatch\ScryWatchClient;
  *   'scrywatch' => [
  *       'driver' => 'custom',
  *       'via'    => \ScryWatch\Laravel\ScryWatchChannel::class,
+ *       'level'  => 'info', // optional, default 'debug'
  *   ],
  *
  * Then use: Log::channel('scrywatch')->info('Something happened');
@@ -33,37 +32,11 @@ class ScryWatchChannel
     public function __invoke(array $config): Logger
     {
         $client  = app(ScryWatchClient::class);
-        $handler = new ScryWatchMonologHandler($client);
+        $handler = new ScryWatchMonologHandler(
+            $client,
+            Logger::toMonologLevel($config['level'] ?? Level::Debug),
+        );
 
         return new Logger('scrywatch', [$handler]);
-    }
-}
-
-/**
- * Monolog handler that forwards log records to ScryWatch.
- *
- * Level mapping:
- *   DEBUG                              → debug
- *   INFO, NOTICE                       → info
- *   WARNING                            → warn
- *   ERROR, CRITICAL, ALERT, EMERGENCY  → error
- */
-class ScryWatchMonologHandler extends AbstractProcessingHandler
-{
-    public function __construct(private readonly ScryWatchClient $client)
-    {
-        parent::__construct(Level::Debug, bubble: true);
-    }
-
-    protected function write(LogRecord $record): void
-    {
-        $level = match ($record->level) {
-            Level::Debug                            => 'debug',
-            Level::Info, Level::Notice              => 'info',
-            Level::Warning                          => 'warn',
-            default                                 => 'error', // Error, Critical, Alert, Emergency
-        };
-
-        $this->client->log($level, 'custom', $record->message, $record->context);
     }
 }

@@ -37,7 +37,8 @@ return [
     |--------------------------------------------------------------------------
     | Max Retries
     |--------------------------------------------------------------------------
-    | How many times to retry ingest on network error or 5xx response.
+    | How many times to retry ingest on network error, 429 or 5xx response.
+    | Events are sent after the response, but a retry still occupies a worker.
     */
-    'max_retries' => (int) env('SCRYWATCH_MAX_RETRIES', 3),
+    'max_retries' => (int) env('SCRYWATCH_MAX_RETRIES', 1),
 ];

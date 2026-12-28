@@ -8,21 +8,49 @@ use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use ScryWatch\Http\CurlHttpClient;
 
+/**
+ * info(), warn(), error(), debug() and log() queue the event and never throw. The queue is sent
+ * when it holds 50 events, when an event is logged and the oldest has waited 5 seconds, on
+ * flush(), and when the script ends. Long-running workers should call flush() after each job.
+ *
+ * send() posts immediately and throws ScryWatchException on failure.
+ */
 final class ScryWatchClient
 {
+    /** The ingest API rejects requests with more events than this. */
+    private const MAX_BATCH = 50;
+    private const MAX_QUEUE_AGE_SECONDS = 5.0;
+
+    private const JSON_FLAGS = JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR;
+
     private ?string $userId = null;
+
+    /** @var list<LogEvent> */
+    private array $queue = [];
+    private float $queuedSince = 0.0;
 
     public function __construct(
         private readonly string                    $endpoint,
         private readonly string                    $apiKey,
         private readonly ?string                   $service        = null,
         private readonly ?string                   $environment    = null,
-        /** @param int $maxRetries Number of retry attempts after the initial request. Total network calls = maxRetries + 1. Default is 3 (4 total calls). */
-        private readonly int                       $maxRetries     = 3,
+        /** @param int $maxRetries Number of retry attempts after the initial request. Total network calls = maxRetries + 1. Default is 1 (2 total calls). */
+        private readonly int                       $maxRetries     = 1,
         private readonly ?ClientInterface          $httpClient     = null,
         private readonly ?RequestFactoryInterface  $requestFactory = null,
         private readonly ?StreamFactoryInterface   $streamFactory  = null,
     ) {
+        // Destructors don't run after a fatal error, but shutdown functions do. The weak reference
+        // lets the client be freed before then.
+        $self = \WeakReference::create($this);
+        register_shutdown_function(static function () use ($self): void {
+            $self->get()?->flush();
+        });
+    }
+
+    public function __destruct()
+    {
+        $this->flush();
     }
 
     public function setUserId(string $id): void
@@ -50,7 +78,14 @@ final class ScryWatchClient
         $this->log('debug', 'custom', $message, $metadata);
     }
 
-    public function log(string $level, string $type, string $message, array $metadata = []): void
+    public function log(
+        string  $level,
+        string  $type,
+        string  $message,
+        array   $metadata = [],
+        ?string $traceId  = null,
+        ?string $spanId   = null,
+    ): void
     {
         $event = new LogEvent(
             level:       $level,
@@ -60,23 +95,68 @@ final class ScryWatchClient
             userId:      $this->userId,
             environment: $this->environment,
             service:     $this->service,
+            traceId:     $traceId,
+            spanId:      $spanId,
             metadata:    $metadata ?: null,
         );
 
-        $this->send([$event]);
+        if ($this->queue === []) {
+            $this->queuedSince = microtime(true);
+        }
+        $this->queue[] = $event;
+
+        if (count($this->queue) >= self::MAX_BATCH
+            || microtime(true) - $this->queuedSince >= self::MAX_QUEUE_AGE_SECONDS
+        ) {
+            $this->flush();
+        }
     }
 
     /**
+     * Sends the queued events. A failure is written to the PHP error log, never thrown, because
+     * logging must not break the application.
+     */
+    public function flush(): void
+    {
+        if ($this->queue === []) {
+            return;
+        }
+        $events      = $this->queue;
+        $this->queue = [];
+
+        try {
+            $this->send($events);
+        } catch (ScryWatchException $e) {
+            error_log(sprintf('%s %d event(s) were not delivered.', $e->getMessage(), count($events)));
+        }
+    }
+
+    /**
+     * Sends events now, in requests of at most 50.
+     *
      * @param array<LogEvent|array<string,mixed>> $events
+     * @throws ScryWatchException if the server can't be reached or rejects the events
      */
     public function send(array $events): void
     {
+        foreach (array_chunk($events, self::MAX_BATCH) as $batch) {
+            $this->sendBatch($batch);
+        }
+    }
+
+    /** @param list<LogEvent|array<string,mixed>> $events */
+    private function sendBatch(array $events): void
+    {
+        // Metadata that can't be encoded is replaced with null instead of losing the event.
         $payload = json_encode([
             'events' => array_map(
                 static fn($e) => $e instanceof LogEvent ? $e->toArray() : $e,
                 $events
             ),
-        ], JSON_THROW_ON_ERROR);
+        ], self::JSON_FLAGS);
+        if ($payload === false) {
+            throw new ScryWatchException('ScryWatch could not encode the events: ' . json_last_error_msg());
+        }
 
         $url     = rtrim($this->endpoint, '/') . '/api/ingest';
         $headers = [
@@ -93,7 +173,7 @@ final class ScryWatchClient
 
         for ($attempt = 0; $attempt <= $this->maxRetries; $attempt++) {
             if ($attempt > 0) {
-                usleep($attempt * 500_000);
+                usleep($attempt * 200_000);
             }
 
             try {
@@ -108,20 +188,19 @@ final class ScryWatchClient
                 continue;
             }
 
-            // Only HTTP 202 is the defined success code per the ScryWatch API contract.
-            if ($status === 202) {
+            if ($status >= 200 && $status < 300) {
                 return;
             }
 
-            // 4xx = client error; throw immediately without retrying.
-            if ($status >= 400 && $status < 500) {
+            // A bad key or payload fails the same way every time. 429 can recover.
+            if ($status >= 400 && $status < 500 && $status !== 429) {
                 throw new ScryWatchException(
                     "ScryWatch ingest rejected the request with HTTP {$status}."
                 );
             }
 
             // 0 = transport failure from CurlHttpClient (curl_exec returned false).
-            // 5xx = server error. Both are retriable.
+            // 429 and 5xx come from the server. All are retriable.
             $errorMsg = $status === 0
                 ? 'ScryWatch ingest transport failure (curl error).'
                 : "ScryWatch ingest returned HTTP {$status}.";

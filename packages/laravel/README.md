@@ -36,6 +36,7 @@ Add to `config/logging.php` under `channels`:
 'scrywatch' => [
     'driver' => 'custom',
     'via'    => \ScryWatch\Laravel\ScryWatchChannel::class,
+    'level'  => 'info', // optional, default 'debug'
 ],
 ```
 
@@ -78,3 +79,7 @@ $client->info('Application event', ['detail' => 'value']);
 | INFO, NOTICE | `info` |
 | WARNING | `warn` |
 | ERROR, CRITICAL, ALERT, EMERGENCY | `error` |
+
+## Delivery
+
+Events are sent after the response has gone out and after each queued job, so logging doesn't slow requests down. If ScryWatch can't be reached, the failure is written to the PHP error log and your application carries on.
