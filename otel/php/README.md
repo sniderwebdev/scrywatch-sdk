@@ -30,10 +30,10 @@ $span = OpenTelemetry\API\Globals::tracerProvider()
     ->startSpan();
 
 $ctx = $span->getContext();
-$client->log('info', 'api_call', 'Request handled', [
-    'trace_id' => $ctx->getTraceId(),
-    'span_id'  => $ctx->getSpanId(),
-]);
+$client->log('info', 'api_call', 'Request handled',
+    traceId: $ctx->getTraceId(),
+    spanId:  $ctx->getSpanId(),
+);
 
 $span->end();
 ```

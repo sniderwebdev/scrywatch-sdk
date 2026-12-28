@@ -13,11 +13,9 @@ data:
     receivers:
       filelog:
         include: [/var/log/pods/**/*.log]
+        include_file_path: true
         operators:
-          - type: json_parser
-            timestamp:
-              parse_from: attributes.time
-              layout: "%Y-%m-%dT%H:%M:%SZ"
+          - type: container
 
     processors:
       memory_limiter:

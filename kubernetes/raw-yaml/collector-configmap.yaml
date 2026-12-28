@@ -9,7 +9,7 @@ data:
     #     The logs pipeline below demonstrates collection only.
     #     For production log shipping to ScryWatch, use the ScryWatch SDK directly.
     #
-    # ✅  ScryWatch supports OTLP HTTP/JSON for TRACES.
+    # ✅  ScryWatch supports OTLP over HTTP for TRACES.
     #     The traces pipeline below ships traces to ScryWatch via otlphttp.
     #
     # Required environment variables (from scrywatch-credentials Secret):
@@ -19,11 +19,9 @@ data:
     receivers:
       filelog:
         include: [/var/log/pods/**/*.log]
+        include_file_path: true
         operators:
-          - type: json_parser
-            timestamp:
-              parse_from: attributes.time
-              layout: "%Y-%m-%dT%H:%M:%SZ"
+          - type: container
       otlp:
         protocols:
           grpc:
@@ -37,15 +35,16 @@ data:
         limit_mib: 256
       batch:
         timeout: 5s
-        send_batch_size: 50
+        send_batch_size: 500
+        send_batch_max_size: 2000 # the most spans ScryWatch accepts per request
 
     exporters:
       debug:
         verbosity: normal
       otlphttp/scrywatch:
-        endpoint: "${SCRYWATCH_ENDPOINT}/api/traces/otlp"
+        traces_endpoint: "${env:SCRYWATCH_ENDPOINT}/api/traces/otlp"
         headers:
-          Authorization: "Bearer ${SCRYWATCH_API_KEY}"
+          Authorization: "Bearer ${env:SCRYWATCH_API_KEY}"
 
     service:
       pipelines:
