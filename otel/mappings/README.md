@@ -33,17 +33,17 @@ $span = \OpenTelemetry\API\Globals::tracerProvider()
     ->startSpan();
 
 $context = $span->getContext();
-$client->log('info', 'api_call', 'Downstream call', [
-    'trace_id' => $context->getTraceId(),
-    'span_id'  => $context->getSpanId(),
-]);
+$client->log('info', 'api_call', 'Downstream call',
+    traceId: $context->getTraceId(),
+    spanId:  $context->getSpanId(),
+);
 ```
 
 **Go example:**
 ```go
 import (
     "go.opentelemetry.io/otel/trace"
-    scrywatch "github.com/scrywatch/sdk-go"
+    scrywatch "github.com/sniderwebdev/scrywatch-sdk/packages/go"
 )
 
 func handler(ctx context.Context, client *scrywatch.Client) {

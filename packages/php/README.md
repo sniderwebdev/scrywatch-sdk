@@ -61,8 +61,9 @@ $client  = new ScryWatchClient(
 | `warn(message, metadata?)` | Send a warn-level log |
 | `error(message, metadata?)` | Send an error-level log |
 | `debug(message, metadata?)` | Send a debug-level log |
-| `log(level, type, message, metadata?)` | Send with explicit level and type |
-| `send(events[])` | Send a batch of `LogEvent` objects or raw arrays |
+| `log(level, type, message, metadata?, traceId?, spanId?)` | Send with explicit level and type, optionally linked to a trace |
+| `flush()` | Send the queued events now |
+| `send(events[])` | Send `LogEvent` objects or raw arrays immediately; throws on failure |
 | `setUserId(id)` | Attach a user ID to all subsequent events |
 
 ### Valid event types
@@ -71,8 +72,15 @@ $client  = new ScryWatchClient(
 
 > **Note:** `cron` is accepted by the ScryWatch backend but not yet exposed in the JS or Flutter SDKs.
 
+## Delivery
+
+`info()`, `warn()`, `error()`, `debug()` and `log()` queue the event and return. They never throw: a failed delivery is written to the PHP error log and those events are dropped. The queue is sent when it holds 50 events, when you log and the oldest event has waited 5 seconds, and when the script ends.
+
+In a long-running worker, call `$client->flush()` after each job so events don't wait for the next log call.
+
+`send()` posts immediately and throws `ScryWatchException` if delivery fails.
+
 ## Retry behaviour
 
-Retries up to `maxRetries` times (default 3) on network errors or 5xx responses.
-Backoff: 500 ms × attempt number (500 ms, 1000 ms, 1500 ms).
-4xx responses throw `ScryWatchException` immediately — no retry.
+Retries up to `maxRetries` times (default 1) on network errors, 429 or 5xx responses, waiting 200 ms × attempt number.
+Other 4xx responses are not retried. With the built-in curl client, each attempt takes at most 3 seconds.

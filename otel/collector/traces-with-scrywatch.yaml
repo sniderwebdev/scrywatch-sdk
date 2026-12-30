@@ -1,7 +1,7 @@
 # otel/collector/traces-with-scrywatch.yaml
 #
 # Routes OTLP traces to ScryWatch.
-# ScryWatch supports OTLP HTTP/JSON for TRACES ONLY.
+# ScryWatch supports OTLP over HTTP for TRACES ONLY.
 # For logs: use the ScryWatch SDK directly (POST /api/ingest).
 #
 # Required environment variables:
@@ -12,7 +12,7 @@ receivers:
   otlp:
     protocols:
       # The Collector accepts gRPC and HTTP from your instrumented services.
-      # ScryWatch only accepts OTLP HTTP/JSON — the otlphttp exporter below
+      # ScryWatch accepts OTLP over HTTP, not gRPC — the otlphttp exporter below
       # handles that translation automatically (gRPC → HTTP at export time).
       grpc:
         endpoint: 0.0.0.0:4317
@@ -25,11 +25,11 @@ processors:
     limit_mib: 256
   batch:
     timeout: 5s
-    send_batch_size: 50
+    send_batch_size: 500
+    send_batch_max_size: 2000 # the most spans ScryWatch accepts per request
 
 exporters:
   otlphttp/scrywatch:
-    endpoint: ${env:SCRYWATCH_ENDPOINT}
     headers:
       Authorization: "Bearer ${env:SCRYWATCH_API_KEY}"
     traces_endpoint: ${env:SCRYWATCH_ENDPOINT}/api/traces/otlp

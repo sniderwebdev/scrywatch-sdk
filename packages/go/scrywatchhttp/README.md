@@ -1,31 +1,25 @@
-# github.com/scrywatch/sdk-go-http
+# github.com/sniderwebdev/scrywatch-sdk/packages/go/scrywatchhttp
 
 `net/http` middleware for [ScryWatch](https://scrywatch.com) that logs each incoming request as an `api_call` event.
 
 ## Requirements
 
 - Go 1.21+
-- [`github.com/scrywatch/sdk-go`](../go)
 
 ## Installation
 
 ```bash
-go get github.com/scrywatch/sdk-go-http
-go get github.com/scrywatch/sdk-go
+go get github.com/sniderwebdev/scrywatch-sdk/packages/go
 ```
 
-> **Monorepo development:** If working in this repository locally, `go.mod` uses a `replace` directive:
-> ```
-> replace github.com/scrywatch/sdk-go => ../go
-> ```
-> Remove or update this directive when consuming published versions.
+The middleware is a package inside the client module, so there is nothing else to install.
 
 ## Usage
 
 ```go
 import (
-    scrywatch    "github.com/scrywatch/sdk-go"
-    scrywatchhttp "github.com/scrywatch/sdk-go-http"
+    scrywatch    "github.com/sniderwebdev/scrywatch-sdk/packages/go"
+    scrywatchhttp "github.com/sniderwebdev/scrywatch-sdk/packages/go/scrywatchhttp"
 )
 
 client := scrywatch.NewClient(
@@ -67,4 +61,19 @@ type LogSender interface {
 }
 ```
 
-`*scrywatch.Client` satisfies this interface directly.
+`*scrywatch.Client` and `*scrywatch.AsyncSender` both satisfy it.
+
+## Delivery and shutdown
+
+Requests never wait for ScryWatch. Given a `*scrywatch.Client`, the middleware queues events and sends them in the background. If ScryWatch is unreachable and 1,000 events are already queued, new ones are dropped.
+
+To send what is still queued when your server stops, create the sender yourself:
+
+```go
+sender := scrywatch.NewAsyncSender(client)
+srv := &http.Server{Addr: ":8080", Handler: scrywatchhttp.Middleware(sender)(mux)}
+// ... after srv.Shutdown(ctx):
+sender.Close(ctx)
+```
+
+Streaming (`http.Flusher`) and WebSocket upgrades (`http.Hijacker`) work through the middleware. A handler that panics is logged as a 500 and the panic continues.

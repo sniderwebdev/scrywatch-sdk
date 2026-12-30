@@ -24,7 +24,7 @@ final class CurlHttpClient
      * @return int HTTP status code, or 0 on transport failure
      * @throws ScryWatchException if the curl extension is not loaded
      */
-    public function post(string $url, array $headers, string $body, int $timeout = 5): int
+    public function post(string $url, array $headers, string $body, int $timeout = 3): int
     {
         if (!extension_loaded('curl')) {
             throw new ScryWatchException(
@@ -43,12 +43,12 @@ final class CurlHttpClient
             CURLOPT_POSTFIELDS     => $body,
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 1,
             CURLOPT_TIMEOUT        => $timeout,
         ]);
 
         $result   = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
 
         // Return 0 on transport failure; sendWithRetry treats 0 as a retriable error.
         if ($result === false) {

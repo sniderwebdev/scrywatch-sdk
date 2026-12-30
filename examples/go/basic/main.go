@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	scrywatch "github.com/scrywatch/sdk-go"
+	scrywatch "github.com/sniderwebdev/scrywatch-sdk/packages/go"
 )
 
 func main() {

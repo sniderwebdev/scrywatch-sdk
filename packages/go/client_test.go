@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	scrywatch "github.com/scrywatch/sdk-go"
+	scrywatch "github.com/sniderwebdev/scrywatch-sdk/packages/go"
 )
 
 func newTestServer(t *testing.T, statusCode int, assertFn func(*http.Request)) *httptest.Server {

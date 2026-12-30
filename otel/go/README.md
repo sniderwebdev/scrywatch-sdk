@@ -1,13 +1,13 @@
 # ScryWatch + OpenTelemetry (Go)
 
-Use [`go.opentelemetry.io/otel`](https://opentelemetry.io/docs/languages/go/) for **traces** and `github.com/scrywatch/sdk-go` for **logs**.
+Use [`go.opentelemetry.io/otel`](https://opentelemetry.io/docs/languages/go/) for **traces** and `github.com/sniderwebdev/scrywatch-sdk/packages/go` for **logs**.
 
 ## Install
 
 ```bash
-go get github.com/scrywatch/sdk-go
+go get github.com/sniderwebdev/scrywatch-sdk/packages/go
 go get go.opentelemetry.io/otel
-go get go.opentelemetry.io/otel/exporters/otlphttp/otlptrace
+go get go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp
 ```
 
 ## Usage
@@ -16,7 +16,7 @@ go get go.opentelemetry.io/otel/exporters/otlphttp/otlptrace
 import (
     "context"
     "go.opentelemetry.io/otel/trace"
-    scrywatch "github.com/scrywatch/sdk-go"
+    scrywatch "github.com/sniderwebdev/scrywatch-sdk/packages/go"
 )
 
 func handleRequest(ctx context.Context, client *scrywatch.Client) {
@@ -40,7 +40,7 @@ func handleRequest(ctx context.Context, client *scrywatch.Client) {
 ```
 Your Go app
   ├─ go.opentelemetry.io/otel → OTLP exporter → ScryWatch /api/traces/otlp  (traces)
-  └─ github.com/scrywatch/sdk-go              → ScryWatch /api/ingest        (logs)
+  └─ github.com/sniderwebdev/scrywatch-sdk/packages/go              → ScryWatch /api/ingest        (logs)
 ```
 
-> **Note:** OTLP log ingest is not yet supported. Use `sdk-go` directly for logs.
+> **Note:** OTLP log ingest is not yet supported. Use the ScryWatch client directly for logs.

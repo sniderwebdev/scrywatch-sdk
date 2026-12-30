@@ -1,4 +1,4 @@
-# github.com/scrywatch/sdk-go
+# github.com/sniderwebdev/scrywatch-sdk/packages/go
 
 Lightweight Go client for [ScryWatch](https://scrywatch.com) structured log ingest. Zero non-stdlib dependencies.
 
@@ -9,7 +9,7 @@ Lightweight Go client for [ScryWatch](https://scrywatch.com) structured log inge
 ## Installation
 
 ```bash
-go get github.com/scrywatch/sdk-go
+go get github.com/sniderwebdev/scrywatch-sdk/packages/go
 ```
 
 ## Quickstart
@@ -17,7 +17,7 @@ go get github.com/scrywatch/sdk-go
 ```go
 import (
     "context"
-    scrywatch "github.com/scrywatch/sdk-go"
+    scrywatch "github.com/sniderwebdev/scrywatch-sdk/packages/go"
 )
 
 client := scrywatch.NewClient(
@@ -68,6 +68,21 @@ client.Error(context.Background(), "Payment failed", map[string]any{"order_id": 
 
 ## Retry behaviour
 
-Retries up to `WithMaxRetries` times (default 3) on network errors or 5xx responses.
+Retries up to `WithMaxRetries` times (default 3) on network errors, 429 or 5xx responses.
 Backoff: exponential starting at 100 ms, doubling each attempt.
-4xx responses return an error immediately — no retry.
+Other 4xx responses return an error immediately — no retry.
+
+`Send` splits more than 50 events into several requests.
+
+## Sending in the background
+
+`Info`, `Send` and the other methods wait for the server. To avoid that, queue events with an `AsyncSender`:
+
+```go
+sender := scrywatch.NewAsyncSender(client)
+defer sender.Close(context.Background())
+
+sender.Send(ctx, []scrywatch.LogEvent{{Level: "info", Type: "custom", Message: "Queued", Timestamp: time.Now().UnixMilli()}})
+```
+
+For HTTP request logging, see [`scrywatchhttp`](scrywatchhttp/).

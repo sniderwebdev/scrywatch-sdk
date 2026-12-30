@@ -4,7 +4,7 @@
 
 | Signal | Status | Path |
 |--------|--------|------|
-| Traces (OTLP HTTP/JSON) | ✅ Supported | `POST /api/traces/otlp` |
+| Traces (OTLP over HTTP, JSON or protobuf) | ✅ Supported | `POST /api/traces/otlp` |
 | Logs (OTLP) | ❌ Not supported | Use `/api/ingest` via SDK |
 | Metrics (OTLP) | ❌ Not supported | — |
 

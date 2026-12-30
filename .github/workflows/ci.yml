@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: js
+    strategy:
+      matrix:
+        node: [18, 22]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: The built package loads in Node
+        run: node --input-type=module -e "import { LogMonitor } from '@scrywatch/sdk'; if (typeof LogMonitor !== 'function') process.exit(1)"
+
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - run: go vet ./... && go test -race ./...
+        working-directory: packages/go
+      - run: go vet ./...
+        working-directory: examples/go
+
+  php:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: composer install --no-interaction && vendor/bin/phpunit tests
+        working-directory: packages/php
+      - run: composer install --no-interaction && vendor/bin/phpunit --bootstrap vendor/autoload.php tests
+        working-directory: packages/laravel
+
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        package: [flutter, flutter_replay]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get && flutter analyze --no-fatal-infos && flutter test
+        working-directory: ${{ matrix.package }}
